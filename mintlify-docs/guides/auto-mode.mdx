@@ -110,6 +110,13 @@ Auto mode persists worker state, unit-dispatch state, and paused-session metadat
 
 A sliding-window analysis detects stuck loops — catching cycles like A→B→A→B as well as single-unit repeats. On detection, GSD retries once with a diagnostic prompt. If it fails again, auto mode stops with the exact file it expected.
 
+### Pre-execution blocking failures
+
+For planning units (`plan-slice` / `refine-slice`), pre-execution checks use a two-step recovery path:
+
+1. The first blocking failure writes a replan trigger and auto mode continues into `replanning-slice` on the next dispatch.
+2. If blocking failures continue after a prior replan attempt, auto mode pauses and surfaces escalation details plus the evidence path.
+
 ### Timeout supervision
 
 | Timeout | Default | Behavior                   |
