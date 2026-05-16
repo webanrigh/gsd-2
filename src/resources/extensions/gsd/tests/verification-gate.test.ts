@@ -642,6 +642,55 @@ test("validateVerificationCommand rejects shell control syntax", () => {
   }
 });
 
+// ─── #6151: newline-delimited verify + bash `!` negation ───────────────────
+
+test("isLikelyCommand: bash `!` negation prefix is recognized (#6151)", () => {
+  // `! grep -q PATTERN file` is a valid assert-absent check.
+  // Pre-fix the leading `!` produced no alphanumeric chars and was rejected as prose.
+  assert.equal(isLikelyCommand("! grep -q FORBIDDEN file.txt"), true);
+  assert.equal(isLikelyCommand("! test -f stale-file.lock"), true);
+  // Still rejects prose even when prefixed with `!`
+  assert.equal(isLikelyCommand("! Some prose description about something"), false);
+  // Bare `!` with no following command is not a command
+  assert.equal(isLikelyCommand("!"), false);
+});
+
+test("discoverCommands: newline-delimited task plan verify block is split per line (#6151)", () => {
+  const tmpDir = makeTempDir("vg-newline");
+  try {
+    const taskPlanVerify = [
+      "npm run typecheck",
+      "npm run lint",
+      "! grep -q TODO src/index.ts",
+    ].join("\n");
+    const result = discoverCommands({ taskPlanVerify, cwd: tmpDir });
+    assert.equal(result.source, "task-plan");
+    assert.deepEqual(result.commands, [
+      "npm run typecheck",
+      "npm run lint",
+      "! grep -q TODO src/index.ts",
+    ]);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("discoverCommands: mixed `&&` and newline separators both split (#6151)", () => {
+  const tmpDir = makeTempDir("vg-mixed-sep");
+  try {
+    const taskPlanVerify = "npm run lint && npm run test\n! grep -q DEBUG src/app.ts";
+    const result = discoverCommands({ taskPlanVerify, cwd: tmpDir });
+    assert.equal(result.source, "task-plan");
+    assert.deepEqual(result.commands, [
+      "npm run lint",
+      "npm run test",
+      "! grep -q DEBUG src/app.ts",
+    ]);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 // ─── Additional Preference Validation Tests (T02) ──────────────────────────
 
 test("verification-gate: verification_commands produces no unknown-key warnings", () => {
