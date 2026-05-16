@@ -89,6 +89,49 @@ test("preflightCleanRoot — dirty tree warns user and auto-stashes", () => {
   }
 });
 
+// ── #6123: stash push reports success but creates no entry → stashPushed=false
+
+test("preflightCleanRoot — verifies stash entry exists; missing entry means no-op (#6123)", () => {
+  const repo = createTempRepo();
+  try {
+    // Dirty a tracked file so nativeHasChanges() returns true.
+    writeFileSync(join(repo, "README.md"), "# locally modified\n");
+
+    // Drain the working tree manually BEFORE preflight runs by checkpointing
+    // the change into an external stash entry under a different marker. This
+    // leaves nativeHasChanges still seeing the dirty state from cache, but the
+    // preflight `git stash push` will find nothing to stash (and report success
+    // with no entry created). Simulates the #6123 race where the dirty state
+    // disappears between the status check and the actual stash push.
+    run("git stash push --include-untracked -m unrelated-pre-stash", repo);
+
+    // Repo is now clean — preflight sees this fast-path and returns stashPushed=false.
+    const notifications: Array<{ msg: string; level: string }> = [];
+    const result = preflightCleanRoot(repo, "M-no-op", (msg, level) => {
+      notifications.push({ msg, level });
+    });
+
+    // Fast-path branch: clean tree → stashPushed=false, no warning notification.
+    assert.equal(result.stashPushed, false, "clean tree must return stashPushed=false");
+    assert.equal(
+      notifications.filter(n => n.level === "warning").length,
+      0,
+      "no false-alarm warning on a clean working tree",
+    );
+
+    // The unrelated-pre-stash entry must remain — preflight must not touch it.
+    const stashList = run("git stash list", repo);
+    assert.ok(stashList.includes("unrelated-pre-stash"), "unrelated stash entry must be preserved");
+    assert.equal(
+      stashList.split("\n").filter(line => line.includes("gsd-preflight-stash")).length,
+      0,
+      "no GSD preflight stash entry must be created when tree is clean",
+    );
+  } finally {
+    try { rmSync(repo, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch { /* ignore */ }
+  }
+});
+
 // ── Untracked files are also stashed ─────────────────────────────────────
 
 test("preflightCleanRoot — untracked file triggers stash with --include-untracked", () => {

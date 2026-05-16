@@ -261,6 +261,29 @@ function parseRequirementSection(
 }
 
 /**
+ * Parse the "New Requirements Surfaced" section from a previously rendered
+ * SUMMARY.md. Unlike the other requirement sections this one stores plain IDs
+ * (`- R001`) with no detail field. Returns an array of requirement IDs in
+ * document order, or [] if the section is missing or empty (#6122).
+ */
+function parseRequirementSurfacedSection(summaryMd: string): string[] {
+  const headingLine = "## New Requirements Surfaced\n\n";
+  const start = summaryMd.indexOf(headingLine);
+  if (start === -1) return [];
+  const contentStart = start + headingLine.length;
+  const nextHeading = summaryMd.indexOf("\n\n## ", contentStart);
+  const content = nextHeading === -1
+    ? summaryMd.slice(contentStart)
+    : summaryMd.slice(contentStart, nextHeading);
+  return content
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("- "))
+    .map((line) => line.slice(2).trim())
+    .filter((line) => line.length > 0 && line !== "None.");
+}
+
+/**
  * Handle the complete_slice operation end-to-end.
  *
  * 1. Validate required fields
@@ -393,6 +416,12 @@ export async function handleCompleteSlice(
     if (effectiveParams.requirementsInvalidated === undefined) {
       const parsed = parseRequirementSection(existingSummaryMd, "Requirements Invalidated or Re-scoped", "what");
       if (parsed.length > 0) effectiveParams.requirementsInvalidated = parsed as Array<{ id: string; what: string }>;
+    }
+    // requirementsSurfaced is rendered as id-only bullets ("- <id>") under
+    // a different heading shape, so it gets its own parser (#6122).
+    if (effectiveParams.requirementsSurfaced === undefined) {
+      const parsed = parseRequirementSurfacedSection(existingSummaryMd);
+      if (parsed.length > 0) effectiveParams.requirementsSurfaced = parsed;
     }
   }
 

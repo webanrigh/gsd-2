@@ -1645,18 +1645,57 @@ export async function checkNeedsRunUat(
 
 /**
  * Build a prompt for the discuss-milestone unit type.
- * Loads the guided-discuss-milestone template and inlines the CONTEXT-DRAFT
- * as a seed when present. The discussion agent interviews the user, writes
- * a full CONTEXT.md, and the phase transitions to pre-planning automatically.
+ *
+ * Two routing modes:
+ * - Interactive (default): loads guided-discuss-milestone and inlines the
+ *   CONTEXT-DRAFT as seed when present. The agent interviews the user and
+ *   writes CONTEXT.md.
+ * - Headless (opts.headless = true): routes to the discuss-headless template
+ *   with ROADMAP + CONTEXT-DRAFT as seedContext. The agent makes its best
+ *   judgment without asking questions — required for auto-mode dispatch
+ *   where no user is present to answer (#6126).
  */
 export async function buildDiscussMilestonePrompt(
   mid: string,
   midTitle: string,
   base: string,
   structuredQuestionsAvailable = "false",
+  { headless = false }: { headless?: boolean } = {},
 ): Promise<string> {
   const discussTemplates = inlineTemplate("context", "Context");
   const contextModeInstructions = renderContextModeForPrompt("discuss-milestone", base);
+
+  if (headless) {
+    const milestoneRel = `.gsd/milestones/${mid}`;
+    const roadmapPath = resolveMilestoneFile(base, mid, "ROADMAP");
+    const roadmapContent = roadmapPath ? (await loadFile(roadmapPath)) ?? "" : "";
+    const draftPath = resolveMilestoneFile(base, mid, "CONTEXT-DRAFT");
+    const draftContent = draftPath ? (await loadFile(draftPath)) ?? "" : "";
+    const seedContext = [roadmapContent, draftContent].filter(Boolean).join("\n\n---\n\n")
+      || `Milestone: ${midTitle} (${mid}). No ROADMAP or CONTEXT-DRAFT available; rely on codebase investigation.`;
+
+    const inlinedTemplates = [
+      inlineTemplate("project", "Project"),
+      inlineTemplate("requirements", "Requirements"),
+      inlineTemplate("context", "Context"),
+      inlineTemplate("roadmap", "Roadmap"),
+      inlineTemplate("decisions", "Decisions"),
+    ].join("\n\n---\n\n");
+
+    const commitInstruction = "Do not commit planning artifacts — .gsd/ is managed externally.";
+
+    const headlessPrompt = loadPrompt("discuss-headless", {
+      milestoneId: mid,
+      seedContext,
+      contextPath: `${milestoneRel}/${mid}-CONTEXT.md`,
+      inlinedTemplates,
+      commitInstruction,
+      multiMilestoneCommitInstruction: commitInstruction,
+    });
+    return contextModeInstructions
+      ? prependContextModeToBlock("discuss-milestone", base, headlessPrompt)
+      : headlessPrompt;
+  }
 
   const basePrompt = loadPrompt("guided-discuss-milestone", {
     workingDirectory: base,
