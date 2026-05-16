@@ -474,6 +474,7 @@ export const DISPATCH_RULES: DispatchRule[] = [
           midTitle,
           basePath,
           structuredQuestionsAvailable,
+          { headless: true },
         ),
       };
     },
@@ -618,6 +619,7 @@ export const DISPATCH_RULES: DispatchRule[] = [
           midTitle,
           basePath,
           structuredQuestionsAvailable,
+          { headless: true },
         ),
       };
     },
@@ -785,6 +787,7 @@ export const DISPATCH_RULES: DispatchRule[] = [
           midTitle,
           basePath,
           structuredQuestionsAvailable,
+          { headless: true },
         ),
       };
     },
