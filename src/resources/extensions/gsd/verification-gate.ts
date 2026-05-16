@@ -59,10 +59,15 @@ export function discoverCommands(options: DiscoverCommandsOptions): DiscoveredCo
     }
   }
 
-  // 2. Task plan verify field (commands are untrusted — sanitize)
+  // 2. Task plan verify field (commands are untrusted — sanitize).
+  // Split on both `&&` and newlines (#6151) — newline-delimited verify blocks
+  // are the common GSD convention for assert-absent check suites
+  // (e.g. `! grep PATTERN file` per line). Pre-fix this collapsed the whole
+  // multi-line block into a single string that failed isLikelyCommand and
+  // produced a false no-host-checks pause.
   if (options.taskPlanVerify && options.taskPlanVerify.trim()) {
     const commands = options.taskPlanVerify
-      .split("&&")
+      .split(/&&|\n/)
       .map(c => c.trim())
       .filter(Boolean)
       .filter(c => sanitizeCommand(c) !== null);
@@ -271,6 +276,16 @@ export function isLikelyCommand(cmd: string): boolean {
 
   const tokens = trimmed.split(/\s+/);
   const firstToken = tokens[0];
+
+  // Bash negation: `! cmd args` inverts the next command's exit code under
+  // sh -c. Strip the `!` and re-evaluate against the remaining tokens
+  // (#6151). Pre-fix `!` had no alphanumeric chars so the prose guard fired
+  // and the entire command was rejected. Bare `!` with no following command
+  // is not a runnable command.
+  if (firstToken === "!") {
+    if (tokens.length < 2) return false;
+    return isLikelyCommand(tokens.slice(1).join(" "));
+  }
 
   // Known command prefix → definitely a command
   if (KNOWN_COMMAND_PREFIXES.has(firstToken)) return true;
