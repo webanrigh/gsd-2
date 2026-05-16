@@ -244,6 +244,22 @@ export function preflightCleanRoot(
       encoding: "utf-8",
       env: GIT_NO_PROMPT_ENV,
     });
+
+    // Verify the stash was actually created. `git stash push` exits 0 even when
+    // it has nothing to stash (e.g. nativeHasChanges races a revert between the
+    // dirty-check and the push, or untracked-only state didn't end up in the
+    // stash). Without this verification, postflightPopStash sees a missing
+    // marker and fails with needsManualRecovery=true → auto-mode stops on a
+    // phantom dirty-tree state (#6123).
+    const stashCreated = findPreflightStashRef(basePath, milestoneId, stashMarker) !== null;
+    if (!stashCreated) {
+      logWarning(
+        "preflight",
+        `git stash push reported success but no stash entry matching marker exists for milestone ${milestoneId}; treating as no-op`,
+      );
+      return { stashPushed: false, summary: `stash-push-noop: working tree was effectively clean for milestone ${milestoneId}` };
+    }
+
     return {
       stashPushed: true,
       stashMarker,
